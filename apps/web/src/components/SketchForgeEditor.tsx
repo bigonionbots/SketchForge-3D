@@ -2157,10 +2157,21 @@ function appendMeshData(vertices: Vec3[], faces: [number, number, number][], mes
   }
 }
 
+// Rebuilding an imported mesh (resize + transform of every vertex) is expensive, and the boolean
+// pre-checks call it thousands of times against the same cutter shape. Shapes are immutable per
+// edit (edits produce new objects), so the result is safe to memoize by shape identity.
+const importedMeshCache = new WeakMap<WorkplaneShape, MeshData>();
 function importedMeshForShape(shape: WorkplaneShape): MeshData {
+  const cached = importedMeshCache.get(shape);
+  if (cached) {
+    return cached;
+  }
+
   const mesh = shape.importedMesh;
   if (!mesh || mesh.positions.length < 9) {
-    return transformMesh(boxMesh(shape), shape);
+    const fallback = transformMesh(boxMesh(shape), shape);
+    importedMeshCache.set(shape, fallback);
+    return fallback;
   }
 
   const resizedPositions = resizedImportedMeshPositions(shape);
@@ -2174,7 +2185,9 @@ function importedMeshForShape(shape: WorkplaneShape): MeshData {
     faces.push([i, i + 1, i + 2]);
   }
 
-  return transformMesh({ name: sanitizeName(shape.name), vertices, faces }, shape);
+  const result = transformMesh({ name: sanitizeName(shape.name), vertices, faces }, shape);
+  importedMeshCache.set(shape, result);
+  return result;
 }
 
 function shapeHasTransformToBake(shape: WorkplaneShape) {
@@ -2559,7 +2572,22 @@ function dropPatchForShape(shape: WorkplaneShape, targetY: number): Partial<Work
   return { elevation: Math.abs(nextElevation) < 0.0005 ? 0 : Number(nextElevation.toFixed(4)) };
 }
 
+// Memoized by shape identity: meshAabb is a pure function of the (immutable) shape geometry and is
+// called once per point-in-cutter test in the boolean pre-checks — without caching it re-scans the
+// full cutter mesh billions of times and freezes the main thread.
+const meshAabbCache = new WeakMap<WorkplaneShape, Cuboid>();
 function meshAabb(shape: WorkplaneShape): Cuboid {
+  const cached = meshAabbCache.get(shape);
+  if (cached) {
+    return cached;
+  }
+
+  const result = computeMeshAabb(shape);
+  meshAabbCache.set(shape, result);
+  return result;
+}
+
+function computeMeshAabb(shape: WorkplaneShape): Cuboid {
   const mesh = meshForShape(shape);
   if (mesh.vertices.length === 0) {
     return shapeAabb(shape);
