@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
+import { decimateTriangleSoup } from "@/lib/decimateMesh";
 import { createLocalId } from "@/lib/localIds";
 import type { WorkplaneShape } from "@/types/sketchforge";
 
@@ -10,12 +11,12 @@ function fileExtension(fileName: string) {
   return fileName.split(".").pop()?.toLowerCase() ?? "";
 }
 
-export function importedShapeFromTriangleSoup(
+export async function importedShapeFromTriangleSoup(
   fileName: string,
   rawPositions: number[],
   rawNormals: number[] | undefined,
   sourceFormat: NonNullable<WorkplaneShape["importedMesh"]>["sourceFormat"] = "stl",
-): WorkplaneShape {
+): Promise<WorkplaneShape> {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(rawPositions, 3));
   if (rawNormals?.length === rawPositions.length) {
@@ -56,7 +57,11 @@ export function importedShapeFromTriangleSoup(
   const width = Math.max(1, size.x * scale);
   const height = Math.max(1, size.y * scale);
   const depth = Math.max(1, size.z * scale);
-  const triangleCount = Math.floor(position.count / 3);
+
+  // Very high-triangle imports freeze editing, booleans, and saving. Simplify oversized meshes to a
+  // triangle budget that keeps booleans on the fast manifold path. The original bounding box is
+  // preserved, so width/height/depth are still measured from the source geometry above.
+  const decimated = await decimateTriangleSoup(positions, normals.length ? normals : undefined);
 
   return {
     id: createLocalId("uploaded-mesh"),
@@ -73,12 +78,12 @@ export function importedShapeFromTriangleSoup(
     rotationX: 0,
     rotationZ: 0,
     importedMesh: {
-      positions,
-      normals: normals.length ? normals : undefined,
+      positions: decimated.positions,
+      normals: decimated.normals,
       baseWidth: width,
       baseDepth: depth,
       baseHeight: height,
-      triangleCount,
+      triangleCount: decimated.triangleCount,
       sourceFormat,
     },
     locked: false,
@@ -90,7 +95,7 @@ export function importExtensionSupported(fileName: string) {
   return SUPPORTED_IMPORT_EXTENSIONS.has(fileExtension(fileName));
 }
 
-export function importedShapeFromStl(fileName: string, buffer: ArrayBuffer): WorkplaneShape {
+export async function importedShapeFromStl(fileName: string, buffer: ArrayBuffer): Promise<WorkplaneShape> {
   const rawGeometry = stlLoader.parse(buffer);
   const geometry = rawGeometry.index ? rawGeometry.toNonIndexed() : rawGeometry.clone();
   const position = geometry.getAttribute("position");

@@ -8161,7 +8161,7 @@ export function SketchForgeEditor({
         } else if (isSvg) {
           nextShape = importedShapeFromSvg(file.name, new TextDecoder().decode(bytes));
         } else {
-          nextShape = importedShapeFromStl(file.name, buffer);
+          nextShape = await importedShapeFromStl(file.name, buffer);
         }
         const asset = await projectAssetFromBytes(file.name, sourceFormat, bytes, file.type);
         importedShapes.push(attachProjectAsset(nextShape, asset.id));

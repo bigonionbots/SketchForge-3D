@@ -57,7 +57,7 @@ export async function importedShapeFromStep(fileName: string, buffer: ArrayBuffe
   const exported = brep.exportSTEP(normalized);
   const stepText = exported.ok ? await exported.value.text() : undefined;
 
-  const shape = importedShapeFromTriangleSoup(fileName, positions, hasNormals ? normals : undefined, "step");
+  const shape = await importedShapeFromTriangleSoup(fileName, positions, hasNormals ? normals : undefined, "step");
   if (shape.importedMesh && stepText) {
     shape.importedMesh.brepStep = stepText;
   }
